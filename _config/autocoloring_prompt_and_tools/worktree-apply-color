@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WORK_ROOT="/Users/yuvalkariv/projects/work"
+
+# Must be in a git repo
+git_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+[[ -z "$git_root" ]] && exit 0
+
+# Only apply under work root
+[[ "$git_root" == "$WORK_ROOT"/* ]] || exit 0
+
+# Extract ticket from branch
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+if [[ "$branch" =~ ([A-Za-z]+-[0-9]+) ]]; then
+  ticket="${BASH_REMATCH[1]}"
+else
+  exit 0
+fi
+
+# Resolve color
+hex="$(worktree-color "$ticket" hex)"
+
+# Target file
+settings_dir="$git_root/.vscode"
+settings_file="$settings_dir/settings.json"
+
+mkdir -p "$settings_dir"
+
+# Update settings.json safely
+python3 - <<EOF
+import json, os, sys
+
+path = "$settings_file"
+hex_color = "$hex"
+
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except Exception:
+        pass
+
+data.setdefault("workbench.colorCustomizations", {})
+cc = data["workbench.colorCustomizations"]
+
+cc.update({
+    "titleBar.activeBackground": hex_color,
+#    "statusBar.background": hex_color,
+#    "activityBar.background": hex_color + "22"
+})
+
+with open(path, "w") as f:
+    json.dump(data, f, indent=2)
+EOF
