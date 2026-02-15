@@ -38,10 +38,9 @@ colors_hex=(
 )
 
 # ---- stable hash ----
-hash=0
-for (( i=0; i<${#ticket}; i++ )); do
-  hash=$((hash + $(printf '%d' "'${ticket:i:1}")))
-done
+# Use cksum for better distribution than simple char-code summing.
+set -- $(printf '%s' "$ticket" | /usr/bin/cksum)
+hash="$1"
 
 index=$((hash % ${#colors_hex[@]}))
 

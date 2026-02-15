@@ -48,8 +48,8 @@ GEN_WORK_ROOT="$HOME/projects/work"
 # ---------------- prompt builder ----------------
 _gen_work_prompt() {
   local reset="%f"
-  local prompt_color="%F{cyan}"
-  local prompt_prefix='%(?:%F{green}➜ :%F{red}➜ )%F{cyan}'
+  local prompt_color="%F{white}"
+  local prompt_prefix="%(?:%F{green}➜ :%F{red}➜ )${prompt_color}"
   local prompt_body='%c'
   local prompt_suffix='%f $(git_prompt_info)'
 
@@ -60,12 +60,29 @@ _gen_work_prompt() {
       local branch="$(_git_branch)"
       local ticket="$(_extract_ticket "$branch")"
       local path="$(_path_from_repo_root)"
+      local color_override_file="$root/.vscode/ydb_color"
+      local color_seed="$ticket"
+      if [[ -z "$color_seed" ]]; then
+        color_seed="$PWD"
+        ydb_debug "No ticket found, using $PWD as color seed"
+      fi
 
-      if [[ -n "$ticket" ]] && command -v $WTC_EXEC &>/dev/null; then
-        local color_name
-        color_name="$($WTC_EXEC "$ticket" ansi)"
+      local color_name=""
+      if [[ -r "$color_override_file" ]]; then
+        IFS= read -r color_name < "$color_override_file"
+        if [[ -n "$color_name" ]]; then
+          ydb_debug "Using repo color override from $color_override_file: $color_name"
+          prompt_color="%F{${color_name}}"
+        fi
+      fi
+
+      if [[ -z "$color_name" ]] && command -v "$WTC_EXEC" &>/dev/null; then
+        color_name="$("$WTC_EXEC" "$color_seed" ansi)"
+        ydb_debug "Using $color_seed, got color: $color_name"
 
         prompt_color="%F{${color_name}}"
+      elif [[ -z "$color_name" ]]; then
+        ydb_debug "No $WTC_EXEC found, using default color"
       fi
 
       local ticket_part=""

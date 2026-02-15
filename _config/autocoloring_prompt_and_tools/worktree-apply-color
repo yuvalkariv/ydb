@@ -2,37 +2,95 @@
 set -euo pipefail
 
 WORK_ROOT="/Users/yuvalkariv/projects/work"
+WTC_EXEC="/Users/yuvalkariv/.local/bin/worktree-color"
+target_path="${1:-.}"
+if [[ -f "$target_path" ]]; then
+  target_path="$(dirname "$target_path")"
+fi
 
 # Must be in a git repo
-git_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+git_root="$(git -C "$target_path" rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "$git_root" ]] && exit 0
 
 # Only apply under work root
 [[ "$git_root" == "$WORK_ROOT"/* ]] || exit 0
 
 # Extract ticket from branch
-branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+branch="$(git -C "$git_root" symbolic-ref --short HEAD 2>/dev/null || true)"
+ticket=""
 if [[ "$branch" =~ ([A-Za-z]+-[0-9]+) ]]; then
   ticket="${BASH_REMATCH[1]}"
-else
-  exit 0
+fi
+
+# Resolve color seed: ticket when available, otherwise repo path
+color_seed="$ticket"
+[[ -z "$color_seed" ]] && color_seed="$git_root"
+
+# Optional repo override: .vscode/ydb_color
+override_file="$git_root/.vscode/ydb_color"
+override_color=""
+if [[ -r "$override_file" ]]; then
+  IFS= read -r override_color < "$override_file" || true
 fi
 
 # Resolve color
-hex="$(worktree-color "$ticket" hex)"
+hex=""
+if [[ -n "$override_color" ]]; then
+  # Accept either hex (#RRGGBB) or ansi color names used by the prompt.
+  hex="$(OVERRIDE_COLOR="$override_color" python3 - <<'PY'
+import os
+import re
+
+value = os.environ.get("OVERRIDE_COLOR", "").strip().lower()
+ansi_to_hex = {
+    "red": "#e06c75",
+    "green": "#98c379",
+    "yellow": "#e5c07b",
+    "blue": "#61afef",
+    "magenta": "#c678dd",
+    "cyan": "#56b6c2",
+}
+
+if re.fullmatch(r"#[0-9a-f]{6}", value):
+    print(value)
+else:
+    print(ansi_to_hex.get(value, ""))
+PY
+)"
+fi
+
+if [[ -z "$hex" ]]; then
+  hex="$("$WTC_EXEC" "$color_seed" hex)"
+fi
 
 # Target file
 settings_dir="$git_root/.vscode"
 settings_file="$settings_dir/settings.json"
+cursor_workspace_dir="$git_root/.cursor/workspaces"
+workspace_source_file=""
+for ws in "$git_root"/*.code-workspace; do
+  [[ -e "$ws" ]] || continue
+  workspace_source_file="$ws"
+  break
+done
+
+if [[ -n "$workspace_source_file" ]]; then
+  workspace_local_file="$cursor_workspace_dir/$(basename "${workspace_source_file%.code-workspace}").local.code-workspace"
+else
+  workspace_local_file="$cursor_workspace_dir/ydb-color.local.code-workspace"
+fi
 
 mkdir -p "$settings_dir"
+mkdir -p "$cursor_workspace_dir"
 
-# Update settings.json safely
+# Update settings.json and local Cursor workspace safely
 python3 - <<EOF
 import json, os, sys
 
 path = "$settings_file"
 hex_color = "$hex"
+workspace_source = "$workspace_source_file"
+workspace_local = "$workspace_local_file"
 
 data = {}
 if os.path.exists(path):
@@ -53,4 +111,25 @@ cc.update({
 
 with open(path, "w") as f:
     json.dump(data, f, indent=2)
+
+# Write a local workspace file for Cursor workspace-mode windows.
+# This avoids editing committed *.code-workspace files.
+workspace_data = None
+if workspace_source and os.path.exists(workspace_source):
+    try:
+        with open(workspace_source) as f:
+            workspace_data = json.load(f)
+    except Exception:
+        workspace_data = None
+
+if not isinstance(workspace_data, dict):
+    workspace_data = {"folders": [{"path": "."}]}
+
+workspace_data.setdefault("settings", {})
+workspace_data["settings"].setdefault("workbench.colorCustomizations", {})
+workspace_cc = workspace_data["settings"]["workbench.colorCustomizations"]
+workspace_cc["titleBar.activeBackground"] = hex_color
+
+with open(workspace_local, "w") as f:
+    json.dump(workspace_data, f, indent=2)
 EOF
