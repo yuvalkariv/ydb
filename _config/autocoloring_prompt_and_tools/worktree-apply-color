@@ -66,7 +66,7 @@ fi
 # Target file
 settings_dir="$git_root/.vscode"
 settings_file="$settings_dir/settings.json"
-cursor_workspace_dir="$git_root/.cursor/workspaces"
+cursor_workspace_dir="$git_root/.vscode/workspaces"
 workspace_source_file=""
 for ws in "$git_root"/*.code-workspace; do
   [[ -e "$ws" ]] || continue
@@ -83,12 +83,13 @@ fi
 mkdir -p "$settings_dir"
 mkdir -p "$cursor_workspace_dir"
 
-# Update settings.json and local Cursor workspace safely
+# Update settings.json and local workspace file safely
 python3 - <<EOF
 import json, os, sys
 
 path = "$settings_file"
 hex_color = "$hex"
+git_root = "$git_root"
 workspace_source = "$workspace_source_file"
 workspace_local = "$workspace_local_file"
 
@@ -112,7 +113,7 @@ cc.update({
 with open(path, "w") as f:
     json.dump(data, f, indent=2)
 
-# Write a local workspace file for Cursor workspace-mode windows.
+# Write a local workspace file for workspace-mode windows.
 # This avoids editing committed *.code-workspace files.
 workspace_data = None
 if workspace_source and os.path.exists(workspace_source):
@@ -123,7 +124,19 @@ if workspace_source and os.path.exists(workspace_source):
         workspace_data = None
 
 if not isinstance(workspace_data, dict):
-    workspace_data = {"folders": [{"path": "."}]}
+    workspace_data = {"folders": [{"path": git_root}]}
+
+# If this local file lives under .vscode/workspaces, relative folder paths from
+# the source workspace would point to the wrong directory. Normalize them.
+source_base = os.path.dirname(workspace_source) if workspace_source else git_root
+folders = workspace_data.get("folders")
+if isinstance(folders, list):
+    for folder in folders:
+        if not isinstance(folder, dict):
+            continue
+        folder_path = folder.get("path")
+        if isinstance(folder_path, str) and folder_path and not os.path.isabs(folder_path):
+            folder["path"] = os.path.normpath(os.path.join(source_base, folder_path))
 
 workspace_data.setdefault("settings", {})
 workspace_data["settings"].setdefault("workbench.colorCustomizations", {})
