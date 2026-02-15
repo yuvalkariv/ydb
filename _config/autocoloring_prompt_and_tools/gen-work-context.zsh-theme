@@ -35,6 +35,11 @@ _path_from_repo_root() {
   fi
 }
 
+ydb_debug() {
+  [[ -n "${_YDB_THEAM_DEBUG:-}" ]] || return 0
+  print -r -- "[ydb-theme-debug] $*"
+}
+
 # ---------------- configuration ----------------
 
 # Change this if your work directory differs
@@ -44,6 +49,9 @@ GEN_WORK_ROOT="$HOME/projects/work"
 _gen_work_prompt() {
   local reset="%f"
   local prompt_color="%F{cyan}"
+  local prompt_prefix='%(?:%F{green}➜ :%F{red}➜ )%F{cyan}'
+  local prompt_body='%c'
+  local prompt_suffix='%f $(git_prompt_info)'
 
   if _is_git_repo; then
     local root="$(_git_root)"
@@ -63,13 +71,14 @@ _gen_work_prompt() {
       local ticket_part=""
       [[ -n "$ticket" ]] && ticket_part=" %F{yellow}(${ticket})"
 
-      PROMPT="${prompt_color}➜ ${path}${ticket_part}${reset} "
-      return
+      prompt_prefix="${prompt_color}➜ "
+      prompt_body="${path}${ticket_part}"
+      prompt_suffix="${reset} "
     fi
   fi
 
-  # Fallback
-  PROMPT='%(?:%F{green}➜ :%F{red}➜ )%F{cyan}%c%f $(git_prompt_info)'
+  PROMPT="${prompt_prefix}${prompt_body}${prompt_suffix}"
+  ydb_debug "prompt_color=${(qqq)prompt_color} prompt_prefix=${(qqq)prompt_prefix} prompt_body=${(qqq)prompt_body} prompt_suffix=${(qqq)prompt_suffix} prompt=${(qqq)PROMPT}"
 }
 
 
