@@ -13,15 +13,30 @@ done
 shift $((OPTIND - 1))
 
 if [ -z "$1" ]; then
-  echo "Usage: gh_show_file.sh [-b] <path-relative-to-git-root>"
+  echo "Usage: gh_show_file.sh [-b] <file-or-path>"
+  echo "  Can be run from any subdirectory of the git repo."
+  echo "  Accepts a filename, relative path, or path from git root."
   exit 1
 fi
 
-# Get git root
-GIT_ROOT=$(git rev-parse --show-toplevel)
-
-# Strip git root if user passed an absolute or prefixed path
 INPUT_PATH="$1"
+
+# Resolve to absolute path and derive git root from the file's location
+if [[ "$INPUT_PATH" = /* ]]; then
+  # Absolute path — derive git root from the file's directory
+  GIT_ROOT=$(cd "$(dirname "$INPUT_PATH")" && git rev-parse --show-toplevel)
+else
+  GIT_ROOT=$(git rev-parse --show-toplevel)
+  if [ -e "$PWD/$INPUT_PATH" ]; then
+    # Exists relative to CWD — resolve to absolute
+    INPUT_PATH="$PWD/$INPUT_PATH"
+  elif [ -e "$GIT_ROOT/$INPUT_PATH" ]; then
+    # Exists relative to git root — resolve to absolute
+    INPUT_PATH="$GIT_ROOT/$INPUT_PATH"
+  fi
+fi
+
+# Strip git root prefix
 INPUT_PATH="${INPUT_PATH#"$GIT_ROOT"/}"
 
 # Normalize path (portable: macOS + Linux)
