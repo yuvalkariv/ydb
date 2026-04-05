@@ -1,0 +1,2 @@
+howto:
+clang -framework Foundation -framework CoreMediaIO camera_now.m -o camera_now
